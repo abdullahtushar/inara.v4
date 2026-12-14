@@ -1,4 +1,5 @@
 import { escapeHtml, formatBdt, getBootstrap, renderShell, Store } from './common.js';
+import { icon } from './icons.js';
 
 async function initCart() {
   await renderShell('cart');
@@ -11,6 +12,7 @@ async function initCart() {
     if (!cart.length) {
       root.innerHTML = `
         <div style="padding:44px 24px;border-radius:16px;border:1px solid #eee;text-align:center;background:#f8f5f5;">
+          <div style="display:inline-flex;padding:12px;border-radius:999px;background:#fff;border:1px solid #eee;margin-bottom:12px;color:#f00020;">${icon('shopping-bag', 24)}</div>
           <h2 class="font-serif" style="margin:0 0 10px;">Your cart is empty</h2>
           <p style="color:#777;margin:0 0 20px;">Explore INARA rings or measure your size with our Ring Size Guide.</p>
           <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;">
@@ -36,7 +38,7 @@ async function initCart() {
             if (cust.additionalNotes) custLines.push(`Notes: ${escapeHtml(cust.additionalNotes)}`);
             return `
               <div style="display:flex;gap:14px;padding:16px;border-radius:14px;border:1px solid #eee;background:#fff;align-items:flex-start;">
-                <img src="${escapeHtml(item.imageUrl || '/images/catalog/minimalist-rings.svg')}" alt="${escapeHtml(item.title)}" style="width:84px;height:84px;border-radius:10px;object-fit:cover;background:#f8f5f5;" />
+                <img src="${escapeHtml(item.imageUrl || '/images/catalog/minimalist-rings.svg')}" alt="${escapeHtml(item.title)}" width="84" height="84" loading="lazy" decoding="async" style="width:84px;height:84px;border-radius:10px;object-fit:cover;background:#f8f5f5;" />
                 <div style="flex:1;">
                   <a href="/product.html?slug=${encodeURIComponent(item.slug)}" style="font-weight:700;font-size:15px;">${escapeHtml(item.title)}</a>
                   <div style="font-size:12.5px;color:#666;margin:4px 0;">

@@ -23,7 +23,7 @@ const MIME_TYPES = {
   '.ico': 'image/x-icon'
 };
 
-function serveStatic(res, reqPath) {
+function serveStatic(req, res, reqPath) {
   let cleanPath = reqPath === '/' ? '/index.html' : reqPath;
   if (cleanPath === '/ring-sizer' || cleanPath === '/ring-sizer/') {
     cleanPath = '/ring-sizer/index.html';
@@ -60,10 +60,21 @@ function serveStatic(res, reqPath) {
     }
   }
 
+  const stat = fs.statSync(filePath);
   const ext = path.extname(filePath).toLowerCase();
+  const etag = `W/"${stat.size}-${Math.trunc(stat.mtimeMs)}"`;
+  const cacheControl = ext === '.html' ? 'no-cache' : 'public, max-age=3600';
+
+  if (req.headers['if-none-match'] === etag) {
+    res.writeHead(304, { ETag: etag, 'Cache-Control': cacheControl });
+    return res.end();
+  }
+
   res.writeHead(200, {
     'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
-    'Cache-Control': 'no-cache'
+    'Content-Length': stat.size,
+    ETag: etag,
+    'Cache-Control': cacheControl
   });
   fs.createReadStream(filePath).pipe(res);
 }
@@ -73,7 +84,7 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname.startsWith('/api/')) {
     await handleApiRequest(req, res);
   } else {
-    serveStatic(res, decodeURIComponent(url.pathname));
+    serveStatic(req, res, decodeURIComponent(url.pathname));
   }
 });
 

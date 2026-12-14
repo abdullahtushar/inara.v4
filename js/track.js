@@ -1,4 +1,7 @@
 import { api, escapeHtml, formatBdt, renderShell } from './common.js';
+import { icon } from './icons.js';
+
+const COURIER_LABELS = { steadfast: 'Steadfast Courier', pathao: 'Pathao Courier', carrybee: 'CarryBee' };
 
 async function initTrack() {
   await renderShell('track');
@@ -17,7 +20,7 @@ async function initTrack() {
     resultEl.innerHTML = '<p style="color:#777;">Looking up order...</p>';
     try {
       const data = await api(`/api/orders/track?orderNumber=${encodeURIComponent(orderNumber)}&phone=${encodeURIComponent(phone)}`);
-      const { order, items, history, payment, stages } = data;
+      const { order, items, history, payment, shipment, stages } = data;
       const activeIdx = stages.indexOf(order.order_status);
 
       resultEl.innerHTML = `
@@ -45,16 +48,17 @@ async function initTrack() {
 
           <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px;margin-top:20px;">
             <div style="padding:14px;border-radius:12px;background:#f8f5f5;">
-              <strong style="display:block;margin-bottom:8px;">Delivery &amp; Payment</strong>
+              <strong style="display:flex;align-items:center;gap:6px;margin-bottom:8px;">${icon('truck', 16)}<span>Delivery &amp; Payment</span></strong>
               <div style="font-size:13px;line-height:1.7;color:#444;">
                 <div>Recipient: <strong>${escapeHtml(order.customer_name)}</strong></div>
                 <div>Address: ${escapeHtml(order.delivery_address)}, ${escapeHtml(order.district)}</div>
                 <div>Method: <strong>${escapeHtml(order.payment_method)}</strong></div>
                 <div>Total: <strong>${formatBdt(order.total_amount_bdt)}</strong></div>
+                ${shipment ? `<div style="margin-top:6px;padding-top:6px;border-top:1px solid #e5e5e5;">Courier: <strong>${escapeHtml(COURIER_LABELS[shipment.provider] || shipment.provider)}</strong>${shipment.mode === 'DEMO' ? ' <span class="pill">DEMO</span>' : ''}<br>Tracking: <code>${escapeHtml(shipment.tracking_code)}</code> (${escapeHtml(shipment.courier_status)})</div>` : ''}
               </div>
             </div>
             <div style="padding:14px;border-radius:12px;background:#f8f5f5;">
-              <strong style="display:block;margin-bottom:8px;">Status Log</strong>
+              <strong style="display:flex;align-items:center;gap:6px;margin-bottom:8px;">${icon('clipboard-list', 16)}<span>Status Log</span></strong>
               <div style="display:grid;gap:6px;font-size:12.5px;color:#444;">
                 ${history.map((h) => `<div><strong>${escapeHtml(h.new_status)}</strong> &mdash; ${escapeHtml(h.note || '')} <span style="color:#888;">(${new Date(h.created_at).toLocaleString()})</span></div>`).join('')}
               </div>
@@ -68,7 +72,7 @@ async function initTrack() {
               try { cust = it.customization_data ? JSON.parse(it.customization_data) : null; } catch {}
               return `
                 <div style="display:flex;gap:12px;padding:12px;border:1px solid #eee;border-radius:12px;align-items:center;">
-                  <img src="${escapeHtml(it.image_path_snapshot || '/images/catalog/minimalist-rings.svg')}" alt="${escapeHtml(it.product_name_snapshot)}" style="width:58px;height:58px;border-radius:8px;object-fit:cover;" />
+                  <img src="${escapeHtml(it.image_path_snapshot || '/images/catalog/minimalist-rings.svg')}" alt="${escapeHtml(it.product_name_snapshot)}" width="58" height="58" loading="lazy" decoding="async" style="width:58px;height:58px;border-radius:8px;object-fit:cover;" />
                   <div style="flex:1;">
                     <strong>${escapeHtml(it.product_name_snapshot)}</strong>
                     <div style="font-size:12.5px;color:#666;">Size US ${escapeHtml(it.selected_ring_size)}${it.variant_name ? ` &middot; ${escapeHtml(it.variant_name)}` : ''} &times; ${it.quantity}</div>

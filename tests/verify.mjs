@@ -235,13 +235,25 @@ async function run() {
     const admCookie = admLogin.headers.get('set-cookie')?.split(';')[0];
     assert.ok(admCookie);
 
-    // Admin uploads product image & creates a sample product
+    // Admin uploads product image with preview/thumb variants & creates a sample product
     const prodImgUp = await (await fetch(`${baseUrl}/api/admin/uploads/product`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: admCookie },
-      body: JSON.stringify({ filename: 'sample.png', dataBase64: validPngB64 })
+      body: JSON.stringify({
+        filename: 'sample.png',
+        dataBase64: validPngB64,
+        variants: { previewBase64: validPngB64, thumbBase64: validPngB64 }
+      })
     })).json();
     assert.equal(prodImgUp.ok, true);
+    assert.ok(prodImgUp.thumbUrl.includes('?variant=thumb'));
+
+    const thumbFetch = await fetch(`${baseUrl}${prodImgUp.thumbUrl}`);
+    assert.equal(thumbFetch.status, 200);
+    const thumbEtag = thumbFetch.headers.get('etag');
+    assert.ok(thumbEtag);
+    const thumb304 = await fetch(`${baseUrl}${prodImgUp.thumbUrl}`, { headers: { 'If-None-Match': thumbEtag } });
+    assert.equal(thumb304.status, 304);
 
     // Admin uploads homepage banner image & saves home_banner settings
     const bannerUpRes = await fetch(`${baseUrl}/api/admin/uploads/banner`, {
@@ -297,6 +309,77 @@ async function run() {
     assert.equal(newestFeed.products[0].id, newProdJson.id);
     const singleFeed = await (await fetch(`${baseUrl}/api/products/${encodeURIComponent(newProdJson.slug)}`)).json();
     assert.equal(singleFeed.product.images[0].url, prodImgUp.url);
+    assert.ok(singleFeed.product.images[0].thumbUrl.includes('?variant=thumb'));
+
+    // Product pagination, filtering, validation, edit (with sizes), and delete/archive
+    const pagedProds = await (await fetch(`${baseUrl}/api/admin/products?page=1&limit=4&status=ACTIVE`, { headers: { Cookie: admCookie } })).json();
+    assert.equal(pagedProds.products.length, 4);
+    assert.equal(pagedProds.pagination.total, 9);
+    assert.equal(pagedProds.pagination.totalPages, 3);
+
+    const badProdEdit = await fetch(`${baseUrl}/api/admin/products/${newProdJson.id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Cookie: admCookie },
+      body: JSON.stringify({ title: '', priceBdt: -50 })
+    });
+    assert.equal(badProdEdit.status, 400);
+
+    const editProdRes = await fetch(`${baseUrl}/api/admin/products/${newProdJson.id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Cookie: admCookie },
+      body: JSON.stringify({
+        title: 'Meher Royal Updated Ring',
+        priceBdt: 1800,
+        previousPriceBdt: 2000,
+        sizes: [
+          { usSize: '7', diameterMm: 17.35, stockQty: 15 },
+          { usSize: '8', diameterMm: 18.19, stockQty: 5 }
+        ]
+      })
+    });
+    assert.equal(editProdRes.status, 200);
+    const editProdJson = await editProdRes.json();
+    assert.equal(editProdJson.product.title, 'Meher Royal Updated Ring');
+    assert.equal(editProdJson.product.discountPercent, 10);
+    assert.equal(editProdJson.product.totalStock, 20);
+    assert.ok(editProdJson.product.updatedAt);
+
+    // Editing a Best Seller with a newly uploaded image immediately surfaces it #1 in Best Sellers & Product Detail
+    const bestBefore = await (await fetch(`${baseUrl}/api/products?bestSeller=1&sort=newest`)).json();
+    const targetBest = bestBefore.products[bestBefore.products.length - 1];
+    const editBestImgRes = await fetch(`${baseUrl}/api/admin/products/${targetBest.id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Cookie: admCookie },
+      body: JSON.stringify({ imageUrl: prodImgUp.url })
+    });
+    assert.equal(editBestImgRes.status, 200);
+    const bestAfter = await (await fetch(`${baseUrl}/api/products?bestSeller=1&sort=newest`)).json();
+    assert.equal(bestAfter.products[0].id, targetBest.id);
+    assert.equal(bestAfter.products[0].images[0].url, prodImgUp.url);
+    assert.ok(bestAfter.products[0].images[0].thumbUrl.includes('?variant=thumb'));
+    const bestDetailAfter = await (await fetch(`${baseUrl}/api/products/${encodeURIComponent(targetBest.slug)}`)).json();
+    assert.equal(bestDetailAfter.product.images[0].url, prodImgUp.url);
+
+    // Bootstrap category card randomly picks an uploaded product image from that category
+    const bootCatAfter = await (await fetch(`${baseUrl}/api/store/bootstrap`)).json();
+    assert.equal(bootCatAfter.categories[0].imageUrl, `${prodImgUp.url}?variant=preview`);
+
+    const delMissing = await fetch(`${baseUrl}/api/admin/products/prd_does_not_exist`, {
+      method: 'DELETE',
+      headers: { Cookie: admCookie }
+    });
+    assert.equal(delMissing.status, 404);
+
+    // Duplicate & permanently delete a test product with no orders
+    const dupProd = await (await fetch(`${baseUrl}/api/admin/products/${newProdJson.id}/duplicate`, {
+      method: 'POST',
+      headers: { Cookie: admCookie }
+    })).json();
+    const delPerm = await (await fetch(`${baseUrl}/api/admin/products/${dupProd.id}?permanent=1`, {
+      method: 'DELETE',
+      headers: { Cookie: admCookie }
+    })).json();
+    assert.equal(delPerm.deleted, true);
 
     const ov = await (await fetch(`${baseUrl}/api/admin/overview`, { headers: { Cookie: admCookie } })).json();
     assert.equal(ov.kpis.totalOrders, 1);
@@ -329,7 +412,69 @@ async function run() {
 
     const mkt = await (await fetch(`${baseUrl}/api/admin/marketing`, { headers: { Cookie: admCookie } })).json();
     assert.ok(mkt.logs.some((l) => l.event_name === 'Purchase' && l.order_number === ordJson.orderNumber));
-    console.log('   ✔ Admin product creation -> live storefront #1, payment verification, reviews, and Meta logs verified.');
+
+    // Courier integration (Demo mode, secret masking, dispatch, duplicate prevention, webhook)
+    const bootPublic = await (await fetch(`${baseUrl}/api/store/bootstrap`)).json();
+    assert.equal(bootPublic.settings.courier_integrations, undefined);
+
+    const couriersRes = await (await fetch(`${baseUrl}/api/admin/couriers`, { headers: { Cookie: admCookie } })).json();
+    assert.equal(couriersRes.providers.length, 3);
+    const sfCfg = couriersRes.providers.find((p) => p.id === 'steadfast');
+    assert.equal(sfCfg.mode, 'DEMO');
+    assert.ok(sfCfg.apiSecretMasked.includes('••••'));
+
+    const sfSave = await fetch(`${baseUrl}/api/admin/couriers/steadfast`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Cookie: admCookie },
+      body: JSON.stringify({ enabled: true, mode: 'DEMO', apiBaseUrl: 'https://portal.packzy.com/api/v1' })
+    });
+    assert.equal(sfSave.status, 200);
+
+    const sfTest = await (await fetch(`${baseUrl}/api/admin/couriers/steadfast/test`, {
+      method: 'POST',
+      headers: { Cookie: admCookie }
+    })).json();
+    assert.equal(sfTest.mode, 'DEMO');
+    assert.equal(sfTest.authenticated, false);
+    assert.equal(sfTest.status, 'DEMO_MODE_READY');
+
+    const dispatchRes = await fetch(`${baseUrl}/api/admin/orders/${ordJson.orderId}/courier-dispatch`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: admCookie },
+      body: JSON.stringify({ provider: 'steadfast' })
+    });
+    assert.equal(dispatchRes.status, 201);
+    const dispatchJson = await dispatchRes.json();
+    assert.equal(dispatchJson.mode, 'DEMO');
+    assert.ok(dispatchJson.shipment.tracking_code.startsWith('DEMO-SF-'));
+
+    const dupDispatch = await fetch(`${baseUrl}/api/admin/orders/${ordJson.orderId}/courier-dispatch`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: admCookie },
+      body: JSON.stringify({ provider: 'pathao' })
+    });
+    assert.equal(dupDispatch.status, 409);
+
+    const badWebhook = await fetch(`${baseUrl}/api/webhooks/courier/steadfast`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-webhook-secret': 'WRONG_SECRET' },
+      body: JSON.stringify({ tracking_code: dispatchJson.shipment.tracking_code, status: 'delivered' })
+    });
+    assert.equal(badWebhook.status, 401);
+
+    const okWebhook = await fetch(`${baseUrl}/api/webhooks/courier/steadfast`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-webhook-secret': 'DEMO_STEADFAST_WEBHOOK_SECRET' },
+      body: JSON.stringify({ tracking_code: dispatchJson.shipment.tracking_code, status: 'delivered' })
+    });
+    assert.equal(okWebhook.status, 200);
+    const okWhJson = await okWebhook.json();
+    assert.equal(okWhJson.mappedOrderStatus, 'Delivered');
+
+    const trkAfterWh = await (await fetch(`${baseUrl}/api/orders/track?orderNumber=${ordJson.orderNumber}&phone=01711000011`)).json();
+    assert.equal(trkAfterWh.order.order_status, 'Delivered');
+    assert.equal(trkAfterWh.shipment.tracking_code, dispatchJson.shipment.tracking_code);
+    console.log('   ✔ Admin product CRUD/pagination, multi-variant media, courier demo mode & webhook verified.');
 
     await testVercelServerlessHandler();
 

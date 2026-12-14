@@ -8,6 +8,7 @@ import {
   Store,
   trackEvent
 } from './common.js';
+import { icon } from './icons.js';
 
 async function initProduct() {
   await renderShell('shop');
@@ -25,6 +26,12 @@ async function initProduct() {
   let data;
   try {
     data = await api(`/api/products/${encodeURIComponent(slug)}`);
+    const merged = DemoProductSync.mergeSingle(data.product);
+    if (!merged) {
+      root.innerHTML = '<p>Product not found. <a href="/shop.html" style="color:#F00020;font-weight:600;">Back to Shop</a></p>';
+      return;
+    }
+    data.product = merged;
   } catch (err) {
     const localProd = DemoProductSync.findBySlug(slug);
     if (localProd) {
@@ -77,7 +84,7 @@ async function initProduct() {
 
     <div class="pdp-grid">
       <div class="pdp-gallery">
-        <img src="${escapeHtml(img)}" alt="${escapeHtml(p.title)}" />
+        <img src="${escapeHtml(img)}" alt="${escapeHtml(p.title)}" fetchpriority="high" decoding="async" />
       </div>
 
       <div>
@@ -114,7 +121,7 @@ async function initProduct() {
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:10px;flex-wrap:wrap;">
             <label class="field-label" style="margin:0;">Select US Ring Size</label>
             <button type="button" id="pdpLaunchSizerBtn" class="btn btn-outline btn-sm" style="border-color:#F00020;color:#F00020;">
-              Not Sure of Your Size? Measure Now
+              ${icon('ruler', 15)}<span>Not Sure of Your Size? Measure Now</span>
             </button>
           </div>
           <div style="display:flex;flex-wrap:wrap;gap:8px;" id="pdpSizesRow">
@@ -166,11 +173,12 @@ async function initProduct() {
         ` : ''}
 
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px;">
-          <button type="button" id="pdpAddCartBtn" class="btn btn-primary">ADD TO CART</button>
+          <button type="button" id="pdpAddCartBtn" class="btn btn-primary">${icon('shopping-bag', 16)}<span>ADD TO CART</span></button>
           <button type="button" id="pdpBuyNowBtn" class="btn btn-dark">BUY NOW</button>
         </div>
         <button type="button" id="pdpWishBtn" class="btn btn-outline btn-full">
-          ${Store.isWishlisted(p.id) ? 'Saved in Wishlist' : 'Save to Wishlist'}
+          ${icon(Store.isWishlisted(p.id) ? 'heart-filled' : 'heart', 16)}
+          <span>${Store.isWishlisted(p.id) ? 'Saved in Wishlist' : 'Save to Wishlist'}</span>
         </button>
       </div>
     </div>
@@ -181,7 +189,7 @@ async function initProduct() {
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:14px;">
           ${reviews.map((r) => `
             <div style="padding:16px;border-radius:12px;border:1px solid #eee;background:#fff;">
-              <div style="color:#F00020;margin-bottom:6px;">${'&#9733;'.repeat(r.rating)}</div>
+              <div class="star-row" style="margin-bottom:6px;">${icon('star-filled', 14).repeat(r.rating)}</div>
               <p style="margin:0 0 8px;font-size:13.5px;">${escapeHtml(r.review_text)}</p>
               <small style="color:#777;"><strong>${escapeHtml(r.author_name)}</strong>${r.verified_purchase ? ' &middot; Verified Purchase' : ''}</small>
             </div>

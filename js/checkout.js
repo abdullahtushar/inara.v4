@@ -8,6 +8,7 @@ import {
   Store,
   trackEvent
 } from './common.js';
+import { icon } from './icons.js';
 
 async function initCheckout() {
   await renderShell('cart');
@@ -245,7 +246,7 @@ async function initCheckout() {
 
       root.innerHTML = `
         <div style="max-width:620px;margin:0 auto;padding:32px;border-radius:16px;border:1px solid #e1e3e5;background:#fff;text-align:center;">
-          <div style="width:52px;height:52px;border-radius:999px;background:#ecfdf3;color:#16a34a;display:inline-flex;align-items:center;justify-content:center;font-size:26px;margin-bottom:12px;">&#10003;</div>
+          <div style="width:52px;height:52px;border-radius:999px;background:#ecfdf3;color:#16a34a;display:inline-flex;align-items:center;justify-content:center;margin-bottom:12px;">${icon('check-circle', 28)}</div>
           <p class="section-kicker">Order Confirmed in Queue</p>
           <h2 class="section-title" style="margin-bottom:8px;">Thank You for Your Order</h2>
           <p style="color:#555;margin-bottom:18px;">

@@ -1,12 +1,14 @@
 import {
   api,
-  bindProductCardEvents,
   DemoProductSync,
   escapeHtml,
   getBootstrap,
+  openQuickView,
   renderProductCardHtml,
-  renderShell
+  renderShell,
+  Store
 } from './common.js';
+import { icon } from './icons.js';
 
 async function initShop() {
   const params = new URLSearchParams(window.location.search);
@@ -39,44 +41,52 @@ async function initShop() {
   }
 
   let currentProducts = [];
+  let loadSeq = 0;
   async function loadProducts() {
+    const seq = ++loadSeq;
+    metaEl.textContent = 'Loading rings...';
     const qs = new URLSearchParams();
     if (activeCategory) qs.set('category', activeCategory);
     if (customizable) qs.set('customizable', 'true');
     if (sort) qs.set('sort', sort);
     if (q) qs.set('q', q);
-    const { products: serverProducts } = await api(`/api/products?${qs.toString()}`);
-    const products = DemoProductSync.mergeList(serverProducts, {
-      category: activeCategory,
-      customizable,
-      sort,
-      q
-    });
-    currentProducts = products;
-    metaEl.textContent = `Showing ${products.length} ring${products.length === 1 ? '' : 's'}`;
-    gridEl.innerHTML = products.length
-      ? products.map(renderProductCardHtml).join('')
-      : '<div style="grid-column:1/-1;padding:36px;text-align:center;border:1px solid #eee;border-radius:14px;">No rings match your filters. <a href="/shop.html" style="color:#F00020;font-weight:600;">Reset filters</a></div>';
+
+    try {
+      const { products: serverProducts } = await api(`/api/products?${qs.toString()}`);
+      if (seq !== loadSeq) return;
+      const products = DemoProductSync.mergeList(serverProducts, {
+        category: activeCategory,
+        customizable,
+        sort,
+        q
+      });
+      currentProducts = products;
+      metaEl.textContent = `Showing ${products.length} ring${products.length === 1 ? '' : 's'}`;
+      gridEl.innerHTML = products.length
+        ? products.map(renderProductCardHtml).join('')
+        : '<div style="grid-column:1/-1;padding:36px;text-align:center;border:1px solid #eee;border-radius:14px;">No rings match your filters. <a href="/shop.html" style="color:#F00020;font-weight:600;">Reset filters</a></div>';
+    } catch (err) {
+      if (seq !== loadSeq) return;
+      metaEl.textContent = 'Could not load rings.';
+      gridEl.innerHTML = `<div style="grid-column:1/-1;padding:28px;text-align:center;border:1px solid #fecaca;border-radius:14px;color:#b91c1c;">${escapeHtml(err.message)}</div>`;
+    }
   }
 
-  bindProductCardEvents(gridEl, []);
-  // Re-bind via delegation using currentProducts closure
   gridEl.addEventListener('click', (e) => {
     const wishBtn = e.target.closest('[data-wish-toggle]');
     if (wishBtn) {
       const p = currentProducts.find((x) => x.id === wishBtn.dataset.wishToggle);
       if (p) {
-        import('./common.js').then(({ Store }) => {
-          const added = Store.toggleWishlist(p);
-          wishBtn.classList.toggle('active', added);
-        });
+        const added = Store.toggleWishlist(p);
+        wishBtn.classList.toggle('active', added);
+        wishBtn.innerHTML = icon(added ? 'heart-filled' : 'heart', 16);
       }
       return;
     }
     const qvBtn = e.target.closest('[data-quick-view]');
     if (qvBtn) {
       const p = currentProducts.find((x) => x.slug === qvBtn.dataset.quickView);
-      if (p) import('./common.js').then(({ openQuickView }) => openQuickView(p));
+      if (p) openQuickView(p);
     }
   });
 
@@ -110,4 +120,3 @@ async function initShop() {
 }
 
 initShop();
-

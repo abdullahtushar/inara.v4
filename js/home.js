@@ -9,6 +9,7 @@ import {
   renderShell,
   showToast
 } from './common.js';
+import { icon } from './icons.js';
 import { calculateRingSize } from '../ring-sizer/ring-engine.js';
 
 const DEFAULT_BANNER = {
@@ -68,14 +69,15 @@ async function initHome() {
   const boot = await getBootstrap();
   applyHeroBanner(boot);
 
+  const trustIcons = ['sparkles', 'ruler', 'truck', 'shield'];
   const trust = boot.settings?.trust_indicators || [];
   const trustGrid = document.getElementById('trustGrid');
   if (trustGrid) {
     trustGrid.innerHTML = trust
       .map(
-        (t) => `
+        (t, idx) => `
       <div class="trust-item">
-        <span class="trust-icon">&#10022;</span>
+        <span class="trust-icon">${icon(trustIcons[idx % trustIcons.length], 18)}</span>
         <div>
           <strong>${escapeHtml(t.title)}</strong>
           <span>${escapeHtml(t.subtitle)}</span>
@@ -85,32 +87,50 @@ async function initHome() {
       .join('');
   }
 
-  const catGrid = document.getElementById('categoriesGrid');
-  if (catGrid) {
-    catGrid.innerHTML = (boot.categories || [])
-      .map(
-        (c) => `
-      <a href="/shop.html?category=${encodeURIComponent(c.slug)}" class="category-card">
-        <div class="category-thumb">
-          <img src="${escapeHtml(c.imageUrl || '/images/catalog/minimalist-rings.svg')}" alt="${escapeHtml(c.name)}" loading="lazy" />
-        </div>
-        <div class="category-body">
-          <strong>${escapeHtml(c.name)}</strong>
-          <span style="color:#F00020;font-weight:700;">&rarr;</span>
-        </div>
-      </a>`
-      )
-      .join('');
-  }
-
-  const [{ products: bestRaw }, { products: newestRaw }, { reviews }] = await Promise.all([
-    api('/api/products?bestSeller=1&sort=newest'),
-    api('/api/products?newArrival=1&sort=newest'),
+  const [{ products: allRaw }, { reviews }] = await Promise.all([
+    api('/api/products?sort=newest'),
     api('/api/reviews/approved')
   ]);
 
-  const best = DemoProductSync.mergeList(bestRaw, { bestSeller: true, sort: 'newest' });
-  const newest = DemoProductSync.mergeList(newestRaw, { newArrival: true, sort: 'newest' });
+  const allProducts = DemoProductSync.mergeList(allRaw, { sort: 'newest' });
+  const isUploadedImg = (u) => {
+    const s = String(u || '').trim();
+    return s.startsWith('/api/media/') || s.startsWith('/uploads/') || s.startsWith('data:image/') || /^https?:\/\//i.test(s);
+  };
+
+  const catGrid = document.getElementById('categoriesGrid');
+  if (catGrid) {
+    catGrid.innerHTML = (boot.categories || [])
+      .map((c) => {
+        const pool = [];
+        for (const p of allProducts) {
+          if (p.categoryId !== c.id && p.categorySlug !== c.slug) continue;
+          const imgObj = p.images?.[0];
+          const rawUrl = imgObj?.url || '';
+          if (isUploadedImg(rawUrl) || isUploadedImg(imgObj?.previewUrl) || isUploadedImg(imgObj?.thumbUrl)) {
+            pool.push(imgObj?.previewUrl || imgObj?.thumbUrl || rawUrl);
+          }
+        }
+        const chosenImg = pool.length
+          ? pool[Math.floor(Math.random() * pool.length)]
+          : (c.imageUrl || '/images/catalog/minimalist-rings.svg');
+        const fallbackImg = c.defaultImageUrl || '/images/catalog/minimalist-rings.svg';
+        return `
+      <a href="/shop.html?category=${encodeURIComponent(c.slug)}" class="category-card">
+        <div class="category-thumb">
+          <img src="${escapeHtml(chosenImg)}" alt="${escapeHtml(c.name)}" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='${escapeHtml(fallbackImg)}';" />
+        </div>
+        <div class="category-body">
+          <strong>${escapeHtml(c.name)}</strong>
+          <span style="color:#F00020;display:inline-flex;">${icon('arrow-right', 16)}</span>
+        </div>
+      </a>`;
+      })
+      .join('');
+  }
+
+  const best = allProducts.filter((p) => Boolean(p.isBestSeller));
+  const newest = allProducts.filter((p) => Boolean(p.isNewArrival));
 
   const bestGrid = document.getElementById('bestSellersGrid');
   if (bestGrid) {
@@ -135,7 +155,7 @@ async function initHome() {
             .map(
               (r) => `
             <div style="background:#fff;border:1px solid #eee;border-radius:14px;padding:20px;">
-              <div style="color:#F00020;font-size:13px;margin-bottom:8px;">${'&#9733;'.repeat(Math.max(1, Math.min(5, r.rating)))}</div>
+              <div class="star-row" style="margin-bottom:8px;">${icon('star-filled', 14).repeat(Math.max(1, Math.min(5, r.rating)))}</div>
               <p style="margin:0 0 12px;font-size:14px;line-height:1.6;">${escapeHtml(r.review_text)}</p>
               <div style="font-size:12px;color:#777;">
                 <strong>${escapeHtml(r.author_name)}</strong>

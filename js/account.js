@@ -1,4 +1,5 @@
 import { api, escapeHtml, formatBdt, renderShell, showToast } from './common.js';
+import { icon } from './icons.js';
 
 async function initAccount() {
   await renderShell('account');
@@ -93,7 +94,7 @@ async function initAccount() {
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
           ${user.roles.some((r) => r === 'Admin' || r === 'Super Admin') ? '<a href="/admin.html" class="btn btn-dark btn-sm">Open Admin</a>' : ''}
-          <button type="button" id="custLogoutBtn" class="btn btn-outline btn-sm">Sign Out</button>
+          <button type="button" id="custLogoutBtn" class="btn btn-outline btn-sm">${icon('log-out', 15)}<span>Sign Out</span></button>
         </div>
       </div>
 

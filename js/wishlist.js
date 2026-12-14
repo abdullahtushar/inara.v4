@@ -1,4 +1,5 @@
 import { escapeHtml, formatBdt, renderShell, Store } from './common.js';
+import { icon } from './icons.js';
 
 async function initWishlist() {
   await renderShell('shop');
@@ -9,6 +10,7 @@ async function initWishlist() {
     if (!items.length) {
       root.innerHTML = `
         <div style="padding:40px;border-radius:16px;border:1px solid #eee;text-align:center;background:#f8f5f5;">
+          <div style="display:inline-flex;padding:12px;border-radius:999px;background:#fff;border:1px solid #eee;margin-bottom:12px;color:#f00020;">${icon('heart', 24)}</div>
           <h2 class="font-serif" style="margin:0 0 10px;">Your wishlist is empty</h2>
           <a href="/shop.html" class="btn btn-primary">Explore INARA Rings</a>
         </div>`;
@@ -20,7 +22,7 @@ async function initWishlist() {
           <article class="product-card">
             <div class="product-media">
               <a href="/product.html?slug=${encodeURIComponent(w.slug)}">
-                <img src="${escapeHtml(w.imageUrl || '/images/catalog/minimalist-rings.svg')}" alt="${escapeHtml(w.title)}" />
+                <img src="${escapeHtml(w.imageUrl || '/images/catalog/minimalist-rings.svg')}" alt="${escapeHtml(w.title)}" width="280" height="280" loading="lazy" decoding="async" />
               </a>
             </div>
             <div class="product-body">

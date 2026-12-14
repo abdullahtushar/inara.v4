@@ -1,3 +1,5 @@
+import { icon } from './icons.js';
+
 export const CART_KEY = 'inara_cart_v1';
 export const WISHLIST_KEY = 'inara_wishlist_v1';
 export const CUSTOM_PRODUCTS_KEY = 'inara_custom_products_v1';
@@ -40,9 +42,33 @@ export const DemoProductSync = {
   },
   upsert(product) {
     if (!product || !product.id) return;
-    const list = DemoProductSync.getAll().filter((p) => p.id !== product.id && p.slug !== product.slug);
-    list.unshift(product);
+    const entry = {
+      ...product,
+      updatedAt: product.updatedAt || new Date().toISOString()
+    };
+    const list = DemoProductSync.getAll().filter((p) => p.id !== entry.id && p.slug !== entry.slug);
+    list.unshift(entry);
     DemoProductSync.saveAll(list);
+    try {
+      const wish = JSON.parse(localStorage.getItem(WISHLIST_KEY) || '[]');
+      if (Array.isArray(wish) && wish.some((w) => w.id === entry.id)) {
+        const imgObj = entry.images?.[0];
+        const nextWish = wish.map((w) =>
+          w.id === entry.id
+            ? {
+                ...w,
+                slug: entry.slug,
+                title: entry.title,
+                priceBdt: entry.priceBdt,
+                previousPriceBdt: entry.previousPriceBdt,
+                imageUrl: imgObj?.thumbUrl || imgObj?.url || w.imageUrl,
+                categoryName: entry.categoryName || w.categoryName
+              }
+            : w
+        );
+        localStorage.setItem(WISHLIST_KEY, JSON.stringify(nextWish));
+      }
+    } catch {}
   },
   remove(productId) {
     const list = DemoProductSync.getAll().filter((p) => p.id !== productId);
@@ -51,13 +77,26 @@ export const DemoProductSync = {
   findBySlug(slug) {
     return DemoProductSync.getAll().find((p) => p.slug === slug && p.productStatus === 'ACTIVE') || null;
   },
+  mergeSingle(serverProduct) {
+    if (!serverProduct) return null;
+    const lp = DemoProductSync.getAll().find((p) => p.id === serverProduct.id || p.slug === serverProduct.slug);
+    if (lp && String(lp.updatedAt || '') >= String(serverProduct.updatedAt || '')) {
+      return lp.productStatus === 'ACTIVE' ? lp : null;
+    }
+    return serverProduct;
+  },
   mergeList(serverProducts = [], opts = {}) {
     const map = new Map();
     for (const p of serverProducts) {
       map.set(p.id, p);
     }
     for (const lp of DemoProductSync.getAll()) {
-      if (!map.has(lp.id) && lp.productStatus === 'ACTIVE') {
+      if (map.has(lp.id)) {
+        const existing = map.get(lp.id);
+        if (String(lp.updatedAt || '') >= String(existing.updatedAt || '')) {
+          map.set(lp.id, lp);
+        }
+      } else if (lp.productStatus === 'ACTIVE') {
         map.set(lp.id, lp);
       }
     }
@@ -84,16 +123,17 @@ export const DemoProductSync = {
       );
     }
     const sort = opts.sort || 'featured';
+    const stamp = (p) => String(p.updatedAt || p.createdAt || '');
     if (sort === 'price-asc') {
       items.sort((a, b) => Number(a.priceBdt) - Number(b.priceBdt));
     } else if (sort === 'price-desc') {
       items.sort((a, b) => Number(b.priceBdt) - Number(a.priceBdt));
     } else if (sort === 'newest') {
-      items.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+      items.sort((a, b) => stamp(b).localeCompare(stamp(a)));
     } else if (sort === 'best-selling') {
-      items.sort((a, b) => Number(b.isBestSeller) - Number(a.isBestSeller) || String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+      items.sort((a, b) => Number(b.isBestSeller) - Number(a.isBestSeller) || stamp(b).localeCompare(stamp(a)));
     } else {
-      items.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')) || Number(b.isBestSeller) - Number(a.isBestSeller));
+      items.sort((a, b) => stamp(b).localeCompare(stamp(a)) || Number(b.isBestSeller) - Number(a.isBestSeller));
     }
     return items;
   }
@@ -242,15 +282,22 @@ export function updateBadges() {
 }
 
 let cachedBootstrap = null;
+let bootstrapPromise = null;
 export async function getBootstrap() {
-  if (!cachedBootstrap) {
-    cachedBootstrap = await api('/api/store/bootstrap').catch(() => ({
-      settings: {},
-      categories: [],
-      marketing: null
-    }));
+  if (cachedBootstrap) return cachedBootstrap;
+  if (!bootstrapPromise) {
+    bootstrapPromise = api('/api/store/bootstrap')
+      .catch(() => ({
+        settings: {},
+        categories: [],
+        marketing: null
+      }))
+      .then((res) => {
+        cachedBootstrap = res;
+        return res;
+      });
   }
-  return cachedBootstrap;
+  return bootstrapPromise;
 }
 
 export async function trackEvent(eventName, customData = {}, opts = {}) {
@@ -265,13 +312,14 @@ export async function trackEvent(eventName, customData = {}, opts = {}) {
 }
 
 export function renderProductCardHtml(p) {
-  const img = p.images?.[0]?.url || '/images/catalog/minimalist-rings.svg';
+  const firstImg = p.images?.[0];
+  const img = firstImg?.thumbUrl || firstImg?.url || '/images/catalog/minimalist-rings.svg';
   const wished = Store.isWishlisted(p.id);
   return `
     <article class="product-card" data-product-id="${escapeHtml(p.id)}">
       <div class="product-media">
         <a href="/product.html?slug=${encodeURIComponent(p.slug)}">
-          <img src="${escapeHtml(img)}" alt="${escapeHtml(p.title)}" loading="lazy" />
+          <img src="${escapeHtml(img)}" alt="${escapeHtml(p.title)}" width="280" height="280" loading="lazy" decoding="async" />
         </a>
         <div class="product-badges">
           ${p.isCustomizable ? '<span class="pill pill-dark">Custom</span>' : ''}
@@ -279,7 +327,7 @@ export function renderProductCardHtml(p) {
           ${p.isBestSeller ? '<span class="pill">Best Seller</span>' : ''}
         </div>
         <button type="button" class="product-wish-btn ${wished ? 'active' : ''}" data-wish-toggle="${escapeHtml(p.id)}" aria-label="Save to wishlist">
-          &#9829;
+          ${icon(wished ? 'heart-filled' : 'heart', 16)}
         </button>
       </div>
       <div class="product-body">
@@ -312,6 +360,7 @@ export function bindProductCardEvents(container, productsList) {
       if (prod) {
         const added = Store.toggleWishlist(prod);
         wishBtn.classList.toggle('active', added);
+        wishBtn.innerHTML = icon(added ? 'heart-filled' : 'heart', 16);
       }
       return;
     }
@@ -426,7 +475,7 @@ export async function renderShell(activeNav = '') {
       <header class="site-header">
         <div class="container header-inner">
           <div style="display:flex;align-items:center;gap:10px;">
-            <button type="button" class="icon-btn mobile-menu-btn" id="openMobileMenu" aria-label="Menu">&#9776;</button>
+            <button type="button" class="icon-btn mobile-menu-btn" id="openMobileMenu" aria-label="Menu">${icon('menu', 18)}</button>
             <a href="/" class="brand-logo">
               <img src="/assets/inara-logo-transparent.png" alt="INARA" />
             </a>
@@ -435,15 +484,15 @@ export async function renderShell(activeNav = '') {
             ${navItems.map((n) => `<a href="${n.href}" class="${activeNav === n.id ? 'active' : ''}">${n.label}</a>`).join('')}
           </nav>
           <div class="header-actions">
-            <a href="/" class="home-pill-btn ${activeNav === 'home' ? 'active' : ''}" title="Home" aria-label="Home">&#127968;<span>Home</span></a>
-            <button type="button" class="icon-btn" id="openSearchModalBtn" title="Search rings" aria-label="Search">&#128269;</button>
+            <a href="/" class="home-pill-btn ${activeNav === 'home' ? 'active' : ''}" title="Home" aria-label="Home">${icon('home', 16)}<span>Home</span></a>
+            <button type="button" class="icon-btn" id="openSearchModalBtn" title="Search rings" aria-label="Search">${icon('search', 17)}</button>
             <a href="/wishlist.html" class="icon-btn" title="Wishlist" aria-label="Wishlist">
-              &#9825;
+              ${icon('heart', 17)}
               <span class="badge-count" data-wish-badge style="display:none;">0</span>
             </a>
-            <a href="/account.html" class="icon-btn" title="My Account" aria-label="Account">&#128100;</a>
+            <a href="/account.html" class="icon-btn" title="My Account" aria-label="Account">${icon('user', 17)}</a>
             <a href="/cart.html" class="icon-btn" title="Cart" aria-label="Cart">
-              &#128717;
+              ${icon('shopping-bag', 17)}
               <span class="badge-count" data-cart-badge style="display:none;">0</span>
             </a>
           </div>
@@ -515,13 +564,13 @@ export async function renderShell(activeNav = '') {
           </div>
         </div>
       </footer>
-      <a class="whatsapp-float" href="https://wa.me/${waIntl}" target="_blank" rel="noopener">WhatsApp ${escapeHtml(contact.phone)}</a>
+      <a class="whatsapp-float" href="https://wa.me/${waIntl}" target="_blank" rel="noopener">${icon('message-circle', 16)}<span>WhatsApp ${escapeHtml(contact.phone)}</span></a>
       <nav class="mobile-bottom-nav" aria-label="Mobile quick links">
-        <a href="/" class="${activeNav === 'home' ? 'active' : ''}"><span>&#127968;</span><span>Home</span></a>
-        <a href="/shop.html" class="${activeNav === 'shop' ? 'active' : ''}"><span>&#128141;</span><span>Shop</span></a>
-        <a href="/ring-size-guide.html" class="${activeNav === 'ring-guide' ? 'active' : ''}"><span>&#128207;</span><span>Size Guide</span></a>
-        <a href="/cart.html" class="${activeNav === 'cart' ? 'active' : ''}"><span>&#128717;</span><span>Cart</span></a>
-        <a href="/account.html" class="${activeNav === 'account' ? 'active' : ''}"><span>&#128100;</span><span>Account</span></a>
+        <a href="/" class="${activeNav === 'home' ? 'active' : ''}">${icon('home', 18)}<span>Home</span></a>
+        <a href="/shop.html" class="${activeNav === 'shop' ? 'active' : ''}">${icon('gem', 18)}<span>Shop</span></a>
+        <a href="/ring-size-guide.html" class="${activeNav === 'ring-guide' ? 'active' : ''}">${icon('ruler', 18)}<span>Size Guide</span></a>
+        <a href="/cart.html" class="${activeNav === 'cart' ? 'active' : ''}">${icon('shopping-bag', 18)}<span>Cart</span></a>
+        <a href="/account.html" class="${activeNav === 'account' ? 'active' : ''}">${icon('user', 18)}<span>Account</span></a>
       </nav>
     `;
   }
@@ -559,7 +608,8 @@ function openSearchModal() {
     const q = input.value.trim();
     if (!q) { resultsEl.innerHTML = ''; return; }
     timer = setTimeout(async () => {
-      const { products } = await api(`/api/products?q=${encodeURIComponent(q)}`).catch(() => ({ products: [] }));
+      const { products: rawProducts } = await api(`/api/products?q=${encodeURIComponent(q)}`).catch(() => ({ products: [] }));
+      const products = DemoProductSync.mergeList(rawProducts, { q });
       trackEvent('Search', { search_string: q });
       if (!products.length) {
         resultsEl.innerHTML = '<p style="color:#777;font-size:13.5px;">No matching rings found.</p>';
@@ -567,7 +617,7 @@ function openSearchModal() {
       }
       resultsEl.innerHTML = products.slice(0, 6).map((p) => `
         <a href="/product.html?slug=${encodeURIComponent(p.slug)}" style="display:flex;align-items:center;gap:12px;padding:10px;border:1px solid #eee;border-radius:10px;">
-          <img src="${escapeHtml(p.images?.[0]?.url || '/images/catalog/minimalist-rings.svg')}" alt="${escapeHtml(p.title)}" style="width:52px;height:52px;border-radius:8px;object-fit:cover;" />
+          <img src="${escapeHtml(p.images?.[0]?.thumbUrl || p.images?.[0]?.url || '/images/catalog/minimalist-rings.svg')}" alt="${escapeHtml(p.title)}" width="52" height="52" loading="lazy" decoding="async" style="width:52px;height:52px;border-radius:8px;object-fit:cover;" />
           <div style="flex:1;">
             <strong style="display:block;font-size:14px;">${escapeHtml(p.title)}</strong>
             <span style="font-size:12px;color:#777;">${escapeHtml(p.categoryName)}</span>

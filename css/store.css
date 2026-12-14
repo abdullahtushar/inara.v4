@@ -33,6 +33,8 @@ a { color: inherit; text-decoration: none; }
 button, input, select, textarea { font-family: inherit; }
 button { cursor: pointer; }
 img { max-width: 100%; display: block; }
+.ui-icon { display: inline-block; vertical-align: middle; flex-shrink: 0; }
+.star-row { display: inline-flex; align-items: center; gap: 2px; color: var(--red); }
 
 .font-serif { font-family: var(--font-serif); }
 .font-bn { font-family: var(--font-bn); }
